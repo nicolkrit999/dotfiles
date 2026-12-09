@@ -51,11 +51,35 @@ function M.setup()
     end
     return create(name, command, opts)
   end
+  M.tidy()
   local ok, err = pcall(require("devdocs").setup, {})
   vim.api.nvim_create_user_command = create
   if not ok then
     error(err)
   end
+end
+
+-- pandoc's gfm output keeps Javadoc cruft (link titles, `lang-java` fence info, backticks around ", " between links).
+-- Cleaned in the buffer only (the file on disk stays raw) so render-markdown shows a readable page.
+function M.tidy()
+  vim.api.nvim_create_autocmd("BufReadPost", {
+    group = vim.api.nvim_create_augroup("DevDocsTidy", { clear = true }),
+    pattern = "*/devdocs/docs/*.md",
+    desc = "DevDocs: strip pandoc/Javadoc clutter from doc buffers",
+    callback = function(ev)
+      local lines = vim.api.nvim_buf_get_lines(ev.buf, 0, -1, false)
+      for i, l in ipairs(lines) do
+        l = l:gsub('(%]%([^%s%)]*)%s+"[^"]*"%)', "%1)") -- link titles
+        l = l:gsub("^(`+)%s*lang%-(%w+)", "%1%2") -- ``` lang-java -> ```java
+        if l:find("](", 1, true) then
+          l = l:gsub("`(%s*[,<>]+%s*)`", "%1") -- `, ` between links
+        end
+        lines[i] = l
+      end
+      vim.api.nvim_buf_set_lines(ev.buf, 0, -1, false, lines)
+      vim.bo[ev.buf].modified = false
+    end,
+  })
 end
 
 return M
